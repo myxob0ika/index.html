@@ -130,6 +130,7 @@
             cursor: pointer;
             text-align: left;
         }
+        
         .card:active { background: #333; border-color: #777;}
         .card-title { color: #d0d; font-size: 16px; font-weight: bold; margin-bottom: 5px; }
         .card-desc { color: #aaa; font-size: 13px; }
@@ -148,11 +149,21 @@
         }
     </style>
 
-    <script src="[https://yandex.ru/games/sdk/v2](https://yandex.ru/games/sdk/v2)"></script>
+    <!-- Yandex Games SDK -->
+    <script src="https://yandex.ru/games/sdk/v2"></script>
     <script>
-        YaGames.init().then(ysdk => {
-            console.log('Yandex SDK initialized');
-            window.ysdk = ysdk;
+        // Бронебойная защита: если Яндекс заблокирован, игра не крашнется
+        window.addEventListener('load', function() {
+            try {
+                if (typeof YaGames !== 'undefined') {
+                    YaGames.init().then(ysdk => {
+                        console.log('Yandex SDK initialized');
+                        window.ysdk = ysdk;
+                    }).catch(err => console.log('Игра открыта вне Яндекса (это нормально)'));
+                }
+            } catch(e) {
+                console.log('Яндекс SDK заблокирован браузером');
+            }
         });
     </script>
 </head>
@@ -202,30 +213,17 @@ resize();
 let gameState = 'START';
 let lastTime = 0;
 
-let player;
-let bullets = [];
-let enemies = [];
-let particles = [];
-let bloodDecals = [];
-let items = [];
-let floatingTexts = [];
-
+let player, bullets, enemies, particles, bloodDecals, items, floatingTexts;
 let camera = { x: 0, y: 0 };
 let screenShake = 0;
 
-let score = 0;
-let level = 1;
-let currentXP = 0;
-let xpToNextLevel = 10;
-let timeSurvived = 0;
-let spawnRate = 2000;
-let lastSpawn = 0;
+let score = 0, level = 1, currentXP = 0, xpToNextLevel = 10;
+let timeSurvived = 0, spawnRate = 2000, lastSpawn = 0;
 
 const input = {
     leftJoy: { active: false, id: null, originX: 0, originY: 0, dirX: 0, dirY: 0, strength: 0 },
     rightJoy: { active: false, id: null, originX: 0, originY: 0, dirX: 0, dirY: 0, strength: 0 },
-    dashReady: true,
-    lastLeftTap: 0
+    dashReady: true, lastLeftTap: 0
 };
 
 canvas.addEventListener('touchstart', handleTouch, {passive: false});
@@ -236,17 +234,14 @@ canvas.addEventListener('touchcancel', handleTouchEnd);
 function handleTouch(e) {
     if (gameState !== 'PLAYING') return;
     e.preventDefault();
-
     for (let i = 0; i < e.touches.length; i++) {
         let t = e.touches[i];
         let half = width / 2;
-
         if (t.clientX < half) {
             if (!input.leftJoy.active) {
                 let now = Date.now();
                 if (now - input.lastLeftTap < 300 && input.dashReady && player) player.dash();
                 input.lastLeftTap = now;
-
                 input.leftJoy.active = true;
                 input.leftJoy.id = t.identifier;
                 input.leftJoy.originX = t.clientX;
@@ -267,21 +262,17 @@ function handleTouch(e) {
 
 function handleTouchEnd(e) {
     e.preventDefault();
-    let leftStillActive = false;
-    let rightStillActive = false;
-
+    let leftStillActive = false, rightStillActive = false;
     for (let i = 0; i < e.touches.length; i++) {
         if (e.touches[i].identifier === input.leftJoy.id) leftStillActive = true;
         if (e.touches[i].identifier === input.rightJoy.id) rightStillActive = true;
     }
-
     if (!leftStillActive) { input.leftJoy.active = false; input.leftJoy.dirX = 0; input.leftJoy.dirY = 0; }
     if (!rightStillActive) { input.rightJoy.active = false; input.rightJoy.dirX = 0; input.rightJoy.dirY = 0; }
 }
 
 function calcJoystick(joy, currentX, currentY, maxDist) {
-    let dx = currentX - joy.originX;
-    let dy = currentY - joy.originY;
+    let dx = currentX - joy.originX, dy = currentY - joy.originY;
     let dist = Math.hypot(dx, dy);
     if (dist > 0) { joy.dirX = dx / dist; joy.dirY = dy / dist; } 
     else { joy.dirX = 0; joy.dirY = 0; }
@@ -453,7 +444,7 @@ class Enemy {
         this.health += level * 10; this.maxHealth = this.health;
     }
     update(dt) {
-        let dx = player.x - this.x; let dy = player.y - this.y; let dist = Math.hypot(dx, dy);
+        let dx = player.x - this.x, dy = player.y - this.y; let dist = Math.hypot(dx, dy);
         if (dist > 0) { this.vx = (dx / dist) * this.speed; this.vy = (dy / dist) * this.speed; }
         this.x += (this.vx + this.knockbackX) * (dt / 16); this.y += (this.vy + this.knockbackY) * (dt / 16);
         this.knockbackX *= 0.85; this.knockbackY *= 0.85;
@@ -499,7 +490,7 @@ class Item {
     constructor(x, y, type) { this.x = x; this.y = y; this.type = type; this.radius = 10; this.bobTime = Math.random() * 10; }
     update(dt) {
         this.bobTime += dt * 0.005;
-        let dx = player.x - this.x; let dy = player.y - this.y;
+        let dx = player.x - this.x, dy = player.y - this.y;
         if (Math.hypot(dx, dy) < this.radius + player.radius) { this.collect(); return true; }
         return false;
     }
@@ -529,4 +520,191 @@ class Particle {
 }
 
 function addParticle(x, y, vx, vy, color, life, size, friction) { particles.push(new Particle(x, y, vx, vy, color, life, size, friction)); }
-function
+function addBloodDecal(x, y, size) {
+    bloodDecals.push({ x: x + (Math.random()-0.5)*10, y: y + (Math.random()-0.5)*10, r: size + Math.random()*5, alpha: 0.6 + Math.random()*0.4 });
+    if (bloodDecals.length > 300) bloodDecals.shift();
+}
+function addFloatingText(x, y, text, color) { floatingTexts.push({ x, y, text, color, life: 1000, maxLife: 1000, vy: -1 }); }
+function addScreenShake(intensity) { screenShake = Math.max(screenShake, intensity); }
+function getClosestEnemy(x, y, maxRange) {
+    let closest = null, minDist = maxRange;
+    for(let e of enemies) { let d = Math.hypot(e.x - x, e.y - y); if (d < minDist) { minDist = d; closest = e; } }
+    return closest;
+}
+
+function spawnEnemies() {
+    let now = Date.now();
+    if (now - lastSpawn > Math.max(500, spawnRate - level * 100)) {
+        lastSpawn = now;
+        let angle = Math.random() * Math.PI * 2; let dist = Math.max(width, height) / 2 + 50;
+        let sx = player.x + Math.cos(angle) * dist, sy = player.y + Math.sin(angle) * dist;
+        let type = 'walker', r = Math.random();
+        if (level > 2 && r < 0.2) type = 'runner'; else if (level > 4 && r > 0.9) type = 'tank';
+        enemies.push(new Enemy(sx, sy, type));
+    }
+}
+
+function explosion(x, y, radius, damage) {
+    addScreenShake(15);
+    addParticle(x, y, 0, 0, '#f80', 200, radius, false);
+    for(let i=0; i<20; i++) { let a = Math.random()*Math.PI*2; let s = Math.random()*10; addParticle(x, y, Math.cos(a)*s, Math.sin(a)*s, '#fa0', 500, 4, true); }
+    for(let i = enemies.length-1; i>=0; i--) {
+        let e = enemies[i]; let d = Math.hypot(e.x - x, e.y - y);
+        if (d < radius) { let dx = (e.x - x)/d, dy = (e.y - y)/d; if (e.takeDamage(damage, dx, dy)) enemies.splice(i, 1); }
+    }
+}
+
+function gainXP(amt) {
+    currentXP += amt;
+    if (currentXP >= xpToNextLevel) { currentXP -= xpToNextLevel; levelUp(); }
+}
+
+function levelUp() {
+    gameState = 'LEVELUP'; level++; xpToNextLevel = Math.floor(xpToNextLevel * 1.5); player.heal(20);
+    let shuffled = [...PERKS].sort(() => 0.5 - Math.random()); let choices = shuffled.slice(0, 3);
+    let container = document.getElementById('upgradeCards'); container.innerHTML = '';
+    choices.forEach(perk => {
+        let div = document.createElement('div'); div.className = 'card';
+        div.innerHTML = `<div class="card-title">${perk.name}</div><div class="card-desc">${perk.desc}</div>`;
+        div.onclick = () => applyPerk(perk); container.appendChild(div);
+    });
+    document.getElementById('levelUpMenu').classList.remove('hidden');
+    document.getElementById('levelUpMenu').style.display = 'flex';
+}
+
+function applyPerk(perk) {
+    switch(perk.id) {
+        case 'hp': player.maxHealth += 50; player.heal(50); break;
+        case 'speed': player.speed *= 1.15; break;
+        case 'dmg': player.damageMult *= 1.25; break;
+        case 'rate': player.fireRateMult *= 1.20; break;
+        case 'pierce': player.pierceCount += 1; break;
+        case 'vampire': player.vampire = true; break;
+        case 'multishot': player.multishot += 1; break;
+        case 'saw': player.hasSaw = true; break;
+        case 'explosive': player.explosive = true; break;
+    }
+    document.getElementById('levelUpMenu').style.display = 'none';
+    input.leftJoy.active = false; input.rightJoy.active = false;
+    gameState = 'PLAYING'; lastTime = performance.now();
+}
+
+function updateHUD() {
+    document.getElementById('hpBar').style.width = Math.max(0, (player.health / player.maxHealth) * 100) + '%';
+    document.getElementById('xpBar').style.width = Math.min(100, (currentXP / xpToNextLevel) * 100) + '%';
+    document.getElementById('scoreDisplay').innerText = `ЧЕРЕПОВ: ${score}`;
+    document.getElementById('waveDisplay').innerText = `УРОВЕНЬ: ${level}`;
+}
+
+function die() {
+    gameState = 'DEAD';
+    document.getElementById('deathStats').innerText = `Ты пережил волн: ${level}\nТы искрошил тварей: ${score}\n\nЗло всегда побеждает.`;
+    document.getElementById('deathMenu').classList.remove('hidden');
+    document.getElementById('uiLayer').style.display = 'none';
+}
+
+function gameLoop(timestamp) {
+    if (gameState === 'PLAYING') {
+        let dt = timestamp - lastTime; if (dt > 100) dt = 16; lastTime = timestamp;
+        update(dt); draw();
+    }
+    requestAnimationFrame(gameLoop);
+}
+
+function update(dt) {
+    player.update(dt); spawnEnemies();
+    for (let i = bullets.length - 1; i >= 0; i--) {
+        let b = bullets[i]; b.update(dt);
+        if (b.life <= 0) { bullets.splice(i, 1); continue; }
+        let hitSomething = false;
+        for (let j = enemies.length - 1; j >= 0; j--) {
+            let e = enemies[j]; if (b.hitIds.has(e)) continue;
+            if (Math.hypot(b.x - e.x, b.y - e.y) < b.radius + e.radius) {
+                b.hitIds.add(e);
+                if (player.explosive && Math.random() < 0.15) { explosion(b.x, b.y, 60, b.damage * 1.5); hitSomething = true; } 
+                else {
+                    let dx = b.vx / Math.hypot(b.vx, b.vy), dy = b.vy / Math.hypot(b.vx, b.vy);
+                    if (e.takeDamage(b.damage, dx, dy)) enemies.splice(j, 1);
+                }
+                if (b.hitIds.size > b.pierce) { hitSomething = true; break; }
+            }
+        }
+        if (hitSomething) bullets.splice(i, 1);
+    }
+
+    for (let i = enemies.length - 1; i >= 0; i--) {
+        enemies[i].update(dt);
+        for (let j = i - 1; j >= 0; j--) {
+            let e1 = enemies[i], e2 = enemies[j];
+            let dx = e2.x - e1.x, dy = e2.y - e1.y; let dist = Math.hypot(dx, dy); let minDist = e1.radius + e2.radius;
+            if (dist < minDist && dist > 0) {
+                let overlap = minDist - dist; let nx = dx / dist, ny = dy / dist;
+                e1.x -= nx * overlap * 0.5; e1.y -= ny * overlap * 0.5; e2.x += nx * overlap * 0.5; e2.y += ny * overlap * 0.5;
+            }
+        }
+    }
+
+    for(let i = items.length-1; i>=0; i--) { if(items[i].update(dt)) items.splice(i, 1); }
+    for (let i = particles.length - 1; i >= 0; i--) { particles[i].update(dt); if (particles[i].life <= 0) particles.splice(i, 1); }
+    for (let i = floatingTexts.length - 1; i >= 0; i--) {
+        floatingTexts[i].y += floatingTexts[i].vy * (dt/16); floatingTexts[i].life -= dt;
+        if (floatingTexts[i].life <= 0) floatingTexts.splice(i, 1);
+    }
+
+    camera.x += (player.x - width / 2 - camera.x) * 0.1; camera.y += (player.y - height / 2 - camera.y) * 0.1;
+    if (screenShake > 0) screenShake *= 0.9; if (screenShake < 0.5) screenShake = 0;
+}
+
+function draw() {
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#0a0a0a'; ctx.fillRect(0, 0, width, height);
+    ctx.save();
+    let sx = (Math.random() - 0.5) * screenShake, sy = (Math.random() - 0.5) * screenShake;
+    ctx.translate(-camera.x + sx, -camera.y + sy);
+
+    ctx.strokeStyle = '#151515'; ctx.lineWidth = 2; let gridSize = 100;
+    let startX = Math.floor(camera.x / gridSize) * gridSize, startY = Math.floor(camera.y / gridSize) * gridSize;
+    ctx.beginPath();
+    for (let x = startX - gridSize; x < camera.x + width + gridSize; x += gridSize) { ctx.moveTo(x, camera.y - 100); ctx.lineTo(x, camera.y + height + 100); }
+    for (let y = startY - gridSize; y < camera.y + height + gridSize; y += gridSize) { ctx.moveTo(camera.x - 100, y); ctx.lineTo(camera.x + width + 100, y); }
+    ctx.stroke();
+
+    for (let d of bloodDecals) { ctx.fillStyle = `rgba(130, 0, 0, ${d.alpha})`; ctx.beginPath(); ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2); ctx.fill(); }
+    items.forEach(i => i.draw(ctx)); particles.forEach(p => p.draw(ctx)); enemies.forEach(e => e.draw(ctx)); bullets.forEach(b => b.draw(ctx)); player.draw(ctx);
+    
+    ctx.font = "bold 16px Arial"; ctx.textAlign = "center";
+    for(let ft of floatingTexts) { ctx.fillStyle = ft.color; ctx.globalAlpha = Math.max(0, ft.life / ft.maxLife); ctx.fillText(ft.text, ft.x, ft.y); }
+    ctx.globalAlpha = 1; ctx.restore();
+
+    ctx.setTransform(1, 0, 0, 1, 0, 0); drawJoystick(input.leftJoy); drawJoystick(input.rightJoy);
+}
+
+function drawJoystick(joy) {
+    if (!joy.active) return;
+    ctx.beginPath(); ctx.arc(joy.originX, joy.originY, 50, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.1)'; ctx.fill(); ctx.strokeStyle = 'rgba(255, 255, 255, 0.3)'; ctx.lineWidth = 2; ctx.stroke();
+    let stickX = joy.originX + joy.dirX * joy.strength * 40, stickY = joy.originY + joy.dirY * joy.strength * 40;
+    ctx.beginPath(); ctx.arc(stickX, stickY, 25, 0, Math.PI * 2); ctx.fillStyle = 'rgba(255, 255, 255, 0.5)'; ctx.fill();
+}
+
+function startGame() {
+    document.getElementById('startMenu').classList.add('hidden');
+    document.getElementById('uiLayer').style.display = 'block';
+    initGame();
+}
+
+function resetGame() {
+    document.getElementById('deathMenu').classList.add('hidden');
+    document.getElementById('uiLayer').style.display = 'block';
+    initGame();
+}
+
+function initGame() {
+    player = new Player(); bullets = []; enemies = []; particles = []; bloodDecals = []; items = []; floatingTexts = [];
+    score = 0; level = 1; currentXP = 0; xpToNextLevel = 10; spawnRate = 1500; lastSpawn = Date.now();
+    camera.x = player.x - width / 2; camera.y = player.y - height / 2;
+    gameState = 'PLAYING'; lastTime = performance.now(); updateHUD();
+    requestAnimationFrame(gameLoop);
+}
+</script>
+</body>
+</html>
